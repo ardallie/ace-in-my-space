@@ -56,6 +56,41 @@ codex plugin marketplace add /path/to/ace-in-my-space
 codex plugin add ace@ace-in-my-space
 ```
 
+### Choosing the main Codex session
+
+You control the session that runs ACE. For a long task you can use GPT-6.3 Astra with
+Persistent mode. It can use more tokens. It gives the run no extra permissions and ACE
+still stops at the requested skill's hand-off.
+
+1. In the [CLI](https://learn.chatgpt.com/docs/developer-commands?surface=cli#set-the-active-model-with-model),
+   check `/status`. If needed, choose GPT-6.3 Astra with `/model` and confirm it with
+   `/status`. The model name alone doesn't tell you whether Persistent is on.
+2. Type `/persistent` in the command menu **without pressing Enter**. In a
+   [supported CLI](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/chatwidget/model_command.rs#L162-L226)
+   the description names the action. **Disable** means it's already on. Dismiss the menu.
+   Only for **Enable** should you run the command once. Select Astra if prompted, then
+   recheck the model and preview the action again. Look for **Disable**.
+3. If the option is missing, denied or unclear, say that activation is unconfirmed.
+   Don't toggle again to find out. Where Codex can start agents, normal delegation,
+   steering, verification and hand-off still work without Persistent. Neither mode
+   guarantees uninterrupted execution or automatic resumption.
+
+The [desktop app](https://learn.chatgpt.com/docs/long-running-work?surface=app#app-use-persistent-mode)
+has its own control. Enable Persistent mode in Settings → General, choose GPT-6.3 Astra
+and use the infinity button if needed. Check that the picker shows **Persistent**.
+Headless [`codex exec`](https://learn.chatgpt.com/docs/developer-commands?surface=cli#codex-exec)
+takes launch options such as `--model` and `-c model_reasoning_effort=high`.
+The [Responses API beta](https://developers.openai.com/api/docs/guides/persistent-reasoning#using-persistent-reasoning)
+has a separate contract. It sets `reasoning.experimental.persistent.deadline` to
+`"24h"`, includes the hosted `clock` tool and omits ordinary reasoning effort.
+
+ACE's `--model` and [tier mapping](skills/detect-harness/models.md#codex) apply to
+delegated work. Every fresh Codex agent gets a model **and** an effort. Naming a
+model alone always requests `high`. Tiered work also starts at `high`. Each use of
+`xhigh` needs a recorded reason. Persistent stays with the main session. A code
+review's `--depth medium` changes the review plan and never requests medium agent
+effort.
+
 ## Commands
 
 The command list below uses the Claude edition's slash form. Under Codex, replace the
@@ -156,12 +191,13 @@ unchanged. The build and `check-codex` fail when any of them differs from its so
 forbidden-form scan.
 
 `check-codex` checks the edition's structure and forbidden forms, and the Claude source's
-retired identifiers, `/ace:` targets and plugin-root paths -- not the edition's content
-against a fresh build, except for the files it holds equal to their sources: a direct edit
-under `codex/` that keeps its structure and adds no forbidden form passes it, and the next
-build silently reverts it.
-Freshness is checked by rebuilding: `git status --porcelain codex` then shows only the changes
-the source edit explains.
+retired identifiers, `/ace:` targets and plugin-root paths. It also checks the ordered
+Codex models and baseline efforts in both editions against `CODEX_TIERS` in
+`scripts/check-codex.mjs`. Update that list alongside the source map when changing tiers.
+
+Other edits under `codex/` can pass the checker and disappear on the next build.
+After rebuilding, use `git status --porcelain codex` to confirm that the source edits
+explain every generated change.
 
 ## Harness differences
 

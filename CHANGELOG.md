@@ -5,6 +5,22 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0]
+
+### Changed
+
+- Codex Tier-1 now uses `gpt-6.3-astra`. Each new delegate gets an explicit model and
+  reasoning effort. The default is `high`, and `xhigh` requires a recorded reason.
+  The README explains how to check Persistent mode in the main session.
+- When instructions change, Codex workstreams recheck affected results and reuse
+  checks that still apply. Implementation verifiers account for checks run inside
+  other commands.
+
+### Fixed
+
+- Codex consultations keep their original deadlines through startup and retries,
+  withhold answers that still need review and handle cancellation during launch.
+
 ## [0.13.1]
 
 ### Changed
