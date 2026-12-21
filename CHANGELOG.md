@@ -15,6 +15,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - When instructions change, Codex workstreams recheck affected results and reuse
   checks that still apply. Implementation verifiers account for checks run inside
   other commands.
+- Claude Tier-1 now uses `fable` (`claude-fable-5-2`) at `high` baseline effort,
+  in place of `opus` at `xhigh`. A Claude Code consultant's sceptic at short size
+  runs one level below, at `medium`.
 
 ### Fixed
 
