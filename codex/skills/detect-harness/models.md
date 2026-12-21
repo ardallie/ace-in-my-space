@@ -30,14 +30,16 @@ A tier is a (model, baseline effort) pair. Pass its model and the effort selecte
 under `SKILL.md`'s consumer contract through `collaboration.spawn_agent`'s separate
 `model` and `reasoning_effort` fields.
 
-- Tier-1: model `gpt-6.2-astra`, effort `high`
+- Tier-1: model `gpt-6.3-astra`, effort `high`
 - Tier-2: model `gpt-6.2-sol`, effort `high`
 - Tier-3: model `gpt-6.1-terra`, effort `high`
 
 **Overrides.** Model and effort overrides require explicit user, `AGENTS.md` or skill
-instructions and `fork_turns: "none"` with a self-contained brief. The supported fork
-values are `"none"` and `"all"`; omitting the field or passing `"all"` inherits the
-parent's model and effort and rejects overrides. Verified on codex-cli 0.165.0.
+instructions and `fork_turns: "none"` with a self-contained brief. ACE's consumer
+contract explicitly requires this fork mode and both overrides on every fresh start.
+The supported fork values are `"none"` and `"all"`; omitting the field or passing
+`"all"` inherits the parent's model and effort and rejects overrides. Verified on
+codex-cli 0.165.0.
 
 **Spawn surface.** `collaboration.spawn_agent` requires `task_name` and `message`;
 `fork_turns`, `model` and `reasoning_effort` are optional. It has no agent-type field.
@@ -53,17 +55,19 @@ call completes. Both take only `target` and `message`, with no model or effort
 control. A different model or effort, even within one tier, needs a fresh spawn.
 Verified on codex-cli 0.165.0.
 
-**Effort.** The collaboration tool lists `low`, `medium`, `high`, `xhigh`, `max`,
-and `ultra` for all three mapped models. Use these values in `reasoning_effort`.
+**Effort.** The agent catalogue checked on 2026-12-20 lists both `high` and
+`xhigh` for all three mapped models. ACE permits only those levels in
+`reasoning_effort`, with `high` as the baseline for every tier. The consumer
+contract selects the level and requires an assignment-specific reason for `xhigh`.
 
 **Defaults.** For a `"none"` spawn, explicit settings override the corresponding
 `[agents]` defaults, which override the parent's settings. Selecting a model without a
-per-call or configured effort uses that model's default effort. The exposed spawn tool
-cannot select a custom-agent TOML definition, so select settings through the consumer
-contract. Verified on codex-cli 0.165.0; defaults precedence per the official Subagents
-documentation.
+per-call or configured effort uses that model's default effort. The catalogue listed
+`medium` for GPT-6.3 Astra. ACE explicitly sets both fields. The exposed spawn tool
+cannot select a custom-agent TOML definition. See the
+[subagent defaults](https://learn.chatgpt.com/docs/agent-configuration/subagents?surface=cli#choosing-models-and-reasoning).
 
-**Reporting.** Record accepted model and effort overrides. When either is omitted,
-report default selection or inheritance as the consumer contract directs; do not
-invent its value or use a spawned agent's self-description as verification. Verified
-on codex-cli 0.165.0.
+**Reporting.** An accepted request records the pair requested. Follow the consumer
+contract for evidence of applied settings, unavailable readback and contradictions.
+The catalogue and tool contract establish available choices; actual applied child
+settings require child-specific evidence.

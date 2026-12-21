@@ -2,7 +2,7 @@
 // One dependency-free Node file, copied unchanged into both editions.
 //
 //   node start-consultant.mjs probe <launcher> [<script>]   runs "<launcher> [<script>] --version"; writes nothing
-//   node start-consultant.mjs start <spec.json>            starts a detached keeper, prints pid.json once it is
+//   node start-consultant.mjs start <spec.json>            starts a detached keeper, prints pid.json if it is
 //                                                          written, and returns once meta.json is written
 //   node start-consultant.mjs stop <spec.json>             asks the keeper to stop the consultant now, and returns
 //                                                          once meta.json is written
@@ -15,8 +15,11 @@
 //                     of cwd, outDir, marker or a whole args element is taken as "C:/..." (nativePath)
 //   args              its arguments, one string per element, never shell-quoted
 //   cwd               the target: the consultant's working directory
-//   outDir            the step's raw/ folder; it must not hold pid.json or meta.json yet
-//   deadlineSec       the hard deadline, in seconds after the start
+//   outDir            the step's raw/ folder. Before start it must contain neither pid.json nor meta.json
+//                     and, for Codex, no submitted file.
+//   deadlineSec       Claude Code: seconds after the start
+//   softDeadline      Codex: launch only before this UTC time (Date.prototype.toISOString)
+//   hardDeadline      Codex: absolute stop time in the same format
 //   marker            the step folder's path: a process created since the start whose command line
 //                     holds it may be the round's; how the sweep treats one is decideSweep's (below)
 //   sandboxUserPrefix optional; for a Codex consultant "CodexSandbox": an owner of a process seen in the
@@ -29,7 +32,8 @@
 // The keeper writes into outDir: command.json (what was started, the names removed from the
 // environment), stream.jsonl and stderr.txt (the consultant's raw output), pid.json, ptree.jsonl
 // (process-tree snapshots) and meta.json (the end, the stop, and every process found and stopped);
-// "start" adds keeper-stderr.txt, and "stop" a stop-request file.
+// "start" adds keeper-stderr.txt and, for Codex, the submission time in submitted.
+// "stop" adds a stop-request file, including during a submitted Codex start.
 //
 // Stopping is safe by construction. At the deadline or on a stop request, the consultant's process
 // tree goes. After the end, only these go, each by process id and listed in meta.json: processes seen
@@ -83,6 +87,12 @@ function writeJson(file, value) {
   renameSync(file + ".tmp", file);
 }
 
+// Round-trip to reject local times and dates that Date.parse silently normalises.
+function deadlineMs(value) {
+  const time = typeof value === "string" ? ms(value) : NaN;
+  return Number.isFinite(time) && new Date(time).toISOString() === value ? time : NaN;
+}
+
 function readSpec(file) {
   let spec;
   try { spec = JSON.parse(readFileSync(file, "utf8")); } catch (e) { fail("cannot read the spec " + file + ": " + e.message); }
@@ -96,7 +106,15 @@ function readSpec(file) {
   if (!Array.isArray(spec.args) || !spec.args.every((a) => typeof a === "string")) bad.push("args");
   if (typeof spec.cwd !== "string" || !isDir(spec.cwd)) bad.push("cwd");
   if (typeof spec.outDir !== "string" || !isDir(spec.outDir)) bad.push("outDir");
-  if (!(Number.isFinite(spec.deadlineSec) && spec.deadlineSec > 0)) bad.push("deadlineSec");
+  // The sandbox user prefix distinguishes the Codex target here and in the sweep.
+  spec.deadlines = spec.sandboxUserPrefix
+    ? { soft: deadlineMs(spec.softDeadline), hard: deadlineMs(spec.hardDeadline) }
+    : null;
+  if (spec.deadlines) {
+    if (!(spec.deadlines.soft < spec.deadlines.hard)) {
+      bad.push("softDeadline or hardDeadline (expected UTC ISO times with soft before hard)");
+    }
+  } else if (!(Number.isFinite(spec.deadlineSec) && spec.deadlineSec > 0)) bad.push("deadlineSec");
   if (typeof spec.marker !== "string" || spec.marker.length < 8) bad.push("marker");
   if (spec.removeEnv !== undefined && !(Array.isArray(spec.removeEnv) && spec.removeEnv.every((a) => typeof a === "string"))) bad.push("removeEnv");
   if (spec.keepEnv !== undefined && !(Array.isArray(spec.keepEnv) && spec.keepEnv.every((a) => typeof a === "string"))) bad.push("keepEnv");
@@ -327,23 +345,38 @@ function keep(specFile) {
   const out = spec.out;
   if (existsSync(out("pid.json")) || existsSync(out("meta.json"))) fail("outDir already holds pid.json or meta.json: a round starts once");
   const { env, removed } = cleanEnv(spec.removeEnv || [], spec.keepEnv || []);
+  const timing = spec.deadlines
+    ? { softDeadline: spec.softDeadline, hardDeadline: spec.hardDeadline }
+    : { deadlineSec: spec.deadlineSec };
   const started = new Date();
   const t0 = started.getTime();
   writeJson(out("command.json"), {
     launcher: spec.launcher, args: spec.args, cwd: spec.cwd, pathsConverted: spec.converted, removedEnv: removed, keepEnv: spec.keepEnv || [], stdin: "closed",
-    deadlineSec: spec.deadlineSec, marker: spec.marker, sandboxUserPrefix: spec.sandboxUserPrefix || null,
+    ...timing, marker: spec.marker, sandboxUserPrefix: spec.sandboxUserPrefix || null,
     keeperPid: process.pid, started: started.toISOString(), node: process.version, platform: process.platform,
   });
   const so = openSync(out("stream.jsonl"), "w");
   const se = openSync(out("stderr.txt"), "w");
+  // Approval and keeper setup consume the same grant. No child means no tree to sweep.
+  if (spec.deadlines && (existsSync(out("stop-request")) || Date.now() >= spec.deadlines.soft)) {
+    closeSync(so);
+    closeSync(se);
+    const outcome = existsSync(out("stop-request")) ? { prelaunchCancelled: true } : { prelaunchExpired: true };
+    writeJson(out("meta.json"), { ...outcome, ...timing, ended: new Date().toISOString() });
+    return;
+  }
   // Windows: a plain child, so it also dies with the keeper. POSIX: its own process group, stopped as one.
   const child = spawn(spec.launcher, spec.args, { cwd: spec.cwd, env, stdio: ["ignore", so, se], windowsHide: true, detached: !WIN });
-  closeSync(so);
-  closeSync(se);
-  if (child.pid) writeJson(out("pid.json"), { keeperPid: process.pid, pid: child.pid, started: started.toISOString() });
+  function publishStart() {
+    try { closeSync(so); } finally { closeSync(se); }
+    if (child.pid) writeJson(out("pid.json"), { keeperPid: process.pid, pid: child.pid, started: started.toISOString() });
+  }
+  // Claude Code's relative timer still starts after publication.
+  if (!spec.deadlines) publishStart();
 
   const seen = new Map(); // pid -> the process as first seen in the consultant's tree, with goneBy once found gone
   let ended = false, finishing = false, exit = null, spawnError = null, stoppedBy = null, stopResult = null;
+  let writeError = null;
   // lastSnap: when the last snapshot began; lastSnapDone: when the last one returned, a failed one included.
   let lastSnap = 0, lastSnapDone = 0, treeOwnerLookupsFailed = 0;
   const snapEvery = 1000 * (spec.snapEverySec || 10);
@@ -377,10 +410,18 @@ function keep(specFile) {
     lastSnap = Date.now();
     try { takeSnap(label, lookups); } finally { lastSnapDone = Date.now(); }
   }
+  // The sweep uses the in-memory tree. Losing the log must never interrupt a Codex stop.
+  function logSnapshot(line) {
+    try { appendFileSync(out("ptree.jsonl"), JSON.stringify(line) + "\n"); }
+    catch (e) {
+      if (!spec.deadlines) throw e;
+      writeError ??= line.label + " snapshot: " + e.message;
+    }
+  }
   function takeSnap(label, lookups) {
     let all;
     try { all = procs(); } catch (e) {
-      appendFileSync(out("ptree.jsonl"), JSON.stringify({ t: new Date().toISOString(), label, error: e.message }) + "\n");
+      logSnapshot({ t: new Date().toISOString(), label, error: e.message });
       return;
     }
     const listed = Date.now();
@@ -408,7 +449,7 @@ function keep(specFile) {
       return s && s.owner ? Object.assign(brief(p), { owner: s.owner }) : brief(p);
     }) };
     if (ownerError) line.ownerError = ownerError;
-    appendFileSync(out("ptree.jsonl"), JSON.stringify(line) + "\n");
+    logSnapshot(line);
   }
 
   function stopNow(reason) {
@@ -493,10 +534,11 @@ function keep(specFile) {
     const end = new Date();
     const meta = {
       pid: child.pid || null, keeperPid: process.pid, started: started.toISOString(), ended: end.toISOString(),
-      elapsedSec: (end.getTime() - t0) / 1000, exit, spawnError, deadlineSec: spec.deadlineSec,
+      elapsedSec: (end.getTime() - t0) / 1000, exit, spawnError, ...timing,
       killedAtDeadline: stoppedBy === "the hard deadline", stoppedBy, stopResult, note: note || null,
       seen: [...seen.values()], treeOwnerLookupsFailed,
     };
+    if (writeError) meta.writeError = writeError;
     try { sweep(meta); } catch (e) { meta.checkError = e.message; }
     writeJson(out("meta.json"), meta);
     process.exit(0);
@@ -504,7 +546,8 @@ function keep(specFile) {
 
   child.on("error", (e) => { spawnError = e.message; ended = true; finish(); });
   child.on("exit", (code, signal) => { ended = true; exit = { code, signal }; setTimeout(() => finish(), 5000); });
-  const deadline = setTimeout(() => stopNow("the hard deadline"), spec.deadlineSec * 1000);
+  const deadline = setTimeout(() => stopNow("the hard deadline"),
+    spec.deadlines ? Math.max(0, spec.deadlines.hard - Date.now()) : spec.deadlineSec * 1000);
   const poll = setInterval(() => {
     if (ended || finishing) return;
     if (existsSync(out("stop-request"))) stopNow("a stop request");
@@ -512,62 +555,124 @@ function keep(specFile) {
   }, 1000);
   setTimeout(() => { if (!ended) snap("start"); }, 2000);
   lastSnap = Date.now();
+  // Arm the absolute stop, poll, exit handlers and sweep before any post-spawn file operation.
+  if (spec.deadlines) {
+    try { publishStart(); } catch (e) {
+      writeError = "publishing start: " + e.message;
+      if (child.pid) stopNow("a write failure");
+    }
+  }
 }
 
-// Waits for meta.json, printing pid.json once; fails where the keeper is gone without one.
+// A failed rename can leave an unreadable destination. The Codex keeper still owes a final report.
+function readPid(spec) {
+  const file = spec.out("pid.json");
+  if (!existsSync(file)) return null;
+  try {
+    const text = readFileSync(file, "utf8");
+    const { keeperPid, started } = JSON.parse(text);
+    return { text, keeperPid, started };
+  } catch (e) {
+    if (!spec.deadlines) throw e;
+    return null;
+  }
+}
+
+// A resumed Codex wait may start before the keeper publishes either file.
 function waitForMeta(spec, keeperPid, giveUpAt) {
   const out = spec.out;
   let pidShown = false;
   const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
   const tick = setInterval(() => {
-    if (!pidShown && existsSync(out("pid.json"))) { process.stdout.write("pid.json " + readFileSync(out("pid.json"), "utf8")); pidShown = true; }
+    const pid = !pidShown && readPid(spec);
+    if (pid) {
+      keeperPid ??= pid.keeperPid;
+      process.stdout.write("pid.json " + pid.text);
+      pidShown = true;
+    }
     if (existsSync(out("meta.json"))) {
       clearInterval(tick);
-      const m = JSON.parse(readFileSync(out("meta.json"), "utf8"));
-      process.stdout.write("meta.json " + JSON.stringify({
+      let m;
+      try { m = JSON.parse(readFileSync(out("meta.json"), "utf8")); }
+      catch (e) {
+        if (!spec.deadlines) throw e;
+        fail("cannot read meta.json: launch outcome unknown: " + e.message);
+      }
+      const summary = m.prelaunchExpired === true || m.prelaunchCancelled === true ? m : {
         exit: m.exit, spawnError: m.spawnError, stoppedBy: m.stoppedBy, elapsedSec: m.elapsedSec,
         survivors: (m.survivors || []).length, swept: (m.swept || []).length, notStopped: (m.notStopped || []).length,
         left: (m.left || []).length, goneBeforeStop: (m.goneBeforeStop || []).length, sandboxUsers: m.sandboxUsers || [],
         ownerLookupsFailed: m.ownerLookupsFailed || 0, treeOwnerLookupsFailed: m.treeOwnerLookupsFailed || 0,
         untiedOrphans: m.untiedOrphans || 0, ownerLookupError: m.ownerLookupError || null,
         checkError: m.checkError || null,
-      }) + "\n");
+      };
+      if (m.writeError) summary.writeError = m.writeError;
+      process.stdout.write("meta.json " + JSON.stringify(summary) + "\n");
       process.exit(0);
     }
-    if (!alive(keeperPid) && !existsSync(out("meta.json"))) { clearInterval(tick); fail("the keeper " + keeperPid + " ended without writing meta.json"); }
-    if (Date.now() > giveUpAt) { clearInterval(tick); fail("no meta.json in time; the keeper " + keeperPid + " still runs"); }
+    if (keeperPid && !alive(keeperPid) && !existsSync(out("meta.json"))) {
+      clearInterval(tick);
+      fail("the keeper " + keeperPid + " ended without writing meta.json" + (spec.deadlines ? ": launch outcome unknown" : ""));
+    }
+    if (Date.now() > giveUpAt) {
+      clearInterval(tick);
+      fail(spec.deadlines ? "no meta.json in time: launch outcome unknown" : "no meta.json in time; the keeper " + keeperPid + " still runs");
+    }
   }, 1000);
+}
+
+// Allow the existing ten minutes for reporting, even if approval outlasted the grant.
+function waitLimit(spec, started) {
+  return spec.deadlines
+    ? Math.max(started, spec.deadlines.hard) + 600000
+    : started + (spec.deadlineSec + 600) * 1000;
 }
 
 function start(specFile) {
   const spec = readSpec(specFile);
   if (existsSync(spec.out("pid.json")) || existsSync(spec.out("meta.json"))) fail("outDir already holds pid.json or meta.json: a round starts once");
+  // Claim the Codex attempt before detaching. All waits keep this reporting limit, even after late approval.
+  const submitted = Date.now();
+  if (spec.deadlines) {
+    try { writeFileSync(spec.out("submitted"), new Date(submitted).toISOString() + "\n", { flag: "wx" }); }
+    catch (e) {
+      if (e.code === "EEXIST") fail("outDir already holds submitted: a round starts once");
+      throw e;
+    }
+  }
   // Detached, so the keeper and the deadline it holds outlive a lost requester.
   const errors = openSync(spec.out("keeper-stderr.txt"), "a");
   const keeper = spawn(process.execPath, [SELF, "keep", path.resolve(specFile)], { detached: true, stdio: ["ignore", "ignore", errors], windowsHide: true });
   closeSync(errors);
   keeper.unref();
-  waitForMeta(spec, keeper.pid, Date.now() + (spec.deadlineSec + 600) * 1000);
+  waitForMeta(spec, keeper.pid, waitLimit(spec, spec.deadlines ? submitted : Date.now()));
 }
 
-function stop(specFile) {
+function resume(specFile, stopping) {
   const spec = readSpec(specFile);
-  if (existsSync(spec.out("meta.json"))) { process.stdout.write("meta.json already written: the consultant has ended\n"); process.exit(0); }
-  if (!existsSync(spec.out("pid.json"))) fail("no pid.json in " + spec.outDir + ": nothing was started there");
-  const { keeperPid } = JSON.parse(readFileSync(spec.out("pid.json"), "utf8"));
-  writeFileSync(spec.out("stop-request"), new Date().toISOString() + "\n");
-  waitForMeta(spec, keeperPid, Date.now() + 600 * 1000);
+  const out = spec.out;
+  if (existsSync(out("meta.json"))) {
+    if (stopping && !spec.deadlines) { process.stdout.write("meta.json already written: the consultant has ended\n"); process.exit(0); }
+    return waitForMeta(spec, process.pid, Date.now() + 60000);
+  }
+  const pid = readPid(spec);
+  const submitted = spec.deadlines && existsSync(out("submitted"));
+  if (!pid && !submitted) {
+    if (spec.deadlines) fail("no submission, pid.json or meta.json in " + spec.outDir + ": launch outcome unknown");
+    fail("no pid.json in " + spec.outDir + ": nothing was started there");
+  }
+  if (stopping) {
+    writeFileSync(out("stop-request"), new Date().toISOString() + "\n");
+    if (!spec.deadlines) return waitForMeta(spec, pid.keeperPid, Date.now() + 600000);
+  }
+  const started = submitted ? deadlineMs(readFileSync(out("submitted"), "utf8").trim()) : ms(pid.started);
+  if (spec.deadlines && !Number.isFinite(started)) fail("unreadable submission time: launch outcome unknown");
+  const limit = waitLimit(spec, started);
+  waitForMeta(spec, pid?.keeperPid, stopping ? Math.min(limit, Date.now() + 600000) : limit);
 }
 
-// Waits again on the keeper of a started round, after a wait that yielded or timed out; starts and stops nothing.
-function waitOnly(specFile) {
-  const spec = readSpec(specFile);
-  // meta.json first, as stop does: a launcher that failed to spawn leaves meta.json and no pid.json.
-  if (existsSync(spec.out("meta.json"))) { waitForMeta(spec, process.pid, Date.now() + 60 * 1000); return; }
-  if (!existsSync(spec.out("pid.json"))) fail("no pid.json in " + spec.outDir + ": nothing was started there");
-  const { keeperPid, started } = JSON.parse(readFileSync(spec.out("pid.json"), "utf8"));
-  waitForMeta(spec, keeperPid, ms(started) + (spec.deadlineSec + 600) * 1000);
-}
+function stop(specFile) { resume(specFile, true); }
+function waitOnly(specFile) { resume(specFile, false); }
 
 // Only as the entry script, so an import runs nothing; a path reached through a link or junction still matches.
 const isEntry = () => { try { return !!process.argv[1] && norm(realpathSync(process.argv[1])) === norm(realpathSync(SELF)); } catch { return false; } };

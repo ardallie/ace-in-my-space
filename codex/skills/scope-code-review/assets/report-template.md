@@ -105,17 +105,17 @@ Closed on record: {{id} -- [{owner-answer D{n}}, ]{triage record file}[; ...] | 
 
 ## Run record
 
-Route: {orchestration facility | direct subagents}[, in {n} waves]
+Route: direct subagents[, in {n} waves]
 Override: {the user's override verbatim | none}
 Round: {{k}; budget {n} repeat reviews ({default | D{m}}) | none -- {a named commit | a folder | a branch not carrying the delivery}}
-Depth level: {high | medium -- {moved: {lever}, {why}, left out {what}[; {lever}, ...] | none moved}}[ -- overridden: {settings the override named}[, floor items lowered: {items}]][ -- no per-agent effort control on this route: the effort lever[ and promotions] do not apply][ -- named in the trailing text: {level}, which sets none]
+Depth level: {high | medium -- {moved: {lever}, {why}, left out {what}[; {lever}, ...] | none moved}}[ -- overridden: {settings the override named}[, floor items lowered: {items}]][ -- named in the trailing text: {level}, which sets none]
 Team:[ -- spend per agent as the route reports it, the orchestrator's own excluded]
-- {role and what it owned} -- Tier-{n} -- {resolved model} -- effort {level | inherited | default}[ -- {why it departs from the tier's baseline, or the override, cap or depth lever that changed it}][ -- spend {the route's per-agent figures for this role}]
+- {role and what it owned} -- Tier-{n} -- {requested model(s)} -- effort {high | xhigh | both comma-separated}[ -- {why it departs from the tier's baseline, or the override, cap or depth lever that changed it}][ -- spend {the route's per-agent figures for this role}]
 Rationale: {one line}; sizing in the plan record
 Test run: {{command summary} in {isolated copy}, {result}; basis {selected test files | selected test files plus tests mapped to the selected source by {the instructions | the runner's map | the runner's related-test mode}}[; widened by adopted coverage challenge {ids}: {tests added}, {result}] | not run: {--checks skip | redundant under full | no test the selected set touches}}
 Verification: {n} adversarial outcomes ({n} upheld, {n} narrowed, {n} refuted); {n} anchor checks at {Grounded at} over {the anchor forms checked}; outcome lines in {workings path}
 Revision pass: {n} findings, {m} applied; draft and findings in {workings path}
-Not verified: {what could not run, and the ids it leaves open or marked (unverified) | none}
+Not verified: {what could not run, and the ids it leaves open or marked (unverified) | none}[ -- child settings unknown: {roles and fields}]
 External state: {none | one entry per resource: {resource} -- {authorised use} -- residue {what remains | none}}
 Workings: workings/{nn}-scope-code-review/
 

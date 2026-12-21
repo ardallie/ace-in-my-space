@@ -93,13 +93,13 @@ Carried unchanged: {ids | none}
 
 ## Run record
 
-Route: {orchestration facility | direct subagents}[, in {n} waves]
+Route: direct subagents[, in {n} waves]
 Override: {the user's override verbatim | none}
 Team:
-- {role and what it owned} -- Tier-{n} -- {resolved model} -- effort {level | inherited | default}[ -- {why it departs from the tier's baseline, or the override or cap that changed it}]
+- {role and what it owned} -- Tier-{n} -- {requested model(s)} -- effort {high | xhigh | both comma-separated}[ -- {why it departs from the tier's baseline, or the override or cap that changed it}]
 Rationale: {one line}
 Revision pass: {n} findings, {m} applied; draft and findings in {workings path}
-Not verified: {what could not run, and the ids it leaves open or marked (unverified) | none}
+Not verified: {what could not run, and the ids it leaves open or marked (unverified) | none}[ -- child settings unknown: {roles and fields}]
 External state: {none | one entry per resource: {resource} -- {authorised use} -- residue {what remains | none}}
 Workings: workings/{nn}-scope-envelope/
 
