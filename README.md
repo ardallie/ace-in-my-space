@@ -45,8 +45,8 @@ codex plugin marketplace add ardallie/ace-in-my-space
 codex plugin add ace@ace-in-my-space
 ```
 
-Skills are then invoked as `$ace:scope-envelope`, since Codex uses `$` mentions rather
-than slash commands.
+Invoke skills with `$` mentions such as `$ace:scope-envelope`. If you already have
+Ace installed, see [Updating Ace in Codex CLI](#updating-ace-in-codex-cli).
 
 For local development, point the marketplace at a checkout and install from the same
 marketplace name:
@@ -282,29 +282,34 @@ if the artefacts should not be committed.
 
 ## Updating
 
-Claude Code:
+### Updating Ace in Claude Code
 
 ```
 claude plugin marketplace update ace-in-my-space
 claude plugin update ace
 ```
 
-Codex CLI has no plugin-update command, so the update path is a marketplace upgrade
-followed by a remove and add:
+### Updating Ace in Codex CLI
+
+If you installed Ace from GitHub, refresh the
+[Git marketplace](https://developers.openai.com/plugins/build/plugins#add-a-marketplace-from-the-cli)
+to pick up the latest release.
 
 ```
 codex plugin marketplace upgrade ace-in-my-space
-codex plugin remove ace@ace-in-my-space
-codex plugin add ace@ace-in-my-space
 ```
 
-For a local checkout, bump the SemVer value in `.codex-plugin/plugin.json` (a build
-metadata cachebuster is sufficient), then reinstall without a marketplace upgrade:
+Start a new Codex session. If it still uses the previous version of Ace, reinstall
+the plugin from the refreshed marketplace.
 
 ```
 codex plugin remove ace@ace-in-my-space
 codex plugin add ace@ace-in-my-space
 ```
+
+For a local checkout, skip the marketplace upgrade. Update the version in
+`.codex-plugin/plugin.json` (changing the SemVer build metadata is enough), then
+run the same remove and add commands.
 
 ## Versioning
 
