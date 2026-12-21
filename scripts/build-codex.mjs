@@ -242,53 +242,118 @@ for (const path of walkFiles(join(outputRoot, "skills"))) {
   writeFileSync(path, text, "utf8");
 }
 
-// One wording for what a follow-up covers, shared by the scope skills' replacement and
-// scope-implement's and scope-code-review's references.
-const followupScope = "a clarification, a gap or a correction";
-// One wording for asking in Default mode, shared by scope-implement's and scope-code-review's references.
-const defaultModeQuestion = "- Where `request_user_input` is unavailable (Default mode), ask through `request_user_input_async` where it is exposed, before plain text. It returns at once and the answer arrives later as a new user message; only work that depends on the answer waits for it.";
-const orchestrationSentence = "Use the `Workflow` tool to run the agents where it is available; otherwise spawn subagents directly.";
-const orchestrationNeutral = "Spawn the agents directly as subagents (route: direct subagents): fan out independent assignments, send load-bearing claims to adversarial verification, collect every result, and synthesise. Spawn each agent with its own `collaboration.spawn_agent` call -- a unique `task_name`, its assignment in `message`, `fork_turns: \"none\"`, and the `model` and `reasoning_effort` selected as `../detect-harness/SKILL.md` directs for its tier or explicit override, omitting any override that file says to omit -- issuing independent calls before waiting; each result arrives through the collaboration completion notification. Share findings through later assignments: a later agent's `message` carries the collected results it must build on or challenge (long records by path, per orchestration.md's `## Route`). Steer a running agent with `collaboration.send_message`, which starts no turn on an idle agent, and give an agent a follow-up on its own assignment (" + followupScope + ") with `collaboration.followup_task`; spawn fresh for independent verification, challenge or review, and whenever its model or effort must change, even within one tier, since neither continuation tool takes a `model` or `reasoning_effort`.";
-for (const skill of ["scope-envelope", "scope-review"]) {
-  const path = join(outputRoot, "skills", skill, "SKILL.md");
-  writeFileSync(path, replaceRequired(readFileSync(path, "utf8"), orchestrationSentence, orchestrationNeutral, `${skill} orchestration-tool sentence`), "utf8");
+// Keep the source edition's settings, fallback paths and depth controls out of
+// the direct Codex route. Guard each change after normal command/path conversion.
+const adaptSkill = (rel, edits) => {
+  const path = join(outputRoot, "skills", rel);
+  let text = readFileSync(path, "utf8");
+  for (const [before, after, label] of edits) {
+    text = replaceRequired(text, before, after, `${rel} ${label}`);
+  }
+  writeFileSync(path, text, "utf8");
+};
+
+// All four direct routes share collection and recovery. Keep this outside Ground rules,
+// which the separate consultation route copies verbatim into its assignment.
+const coordination = [
+  "## Coordinating assignments",
+  "",
+  "- Start ready independent assignments together, in waves as slots open. Honour the skill's prerequisites, role limits and isolation rules. For each fresh start, including confirmation, call `collaboration.spawn_agent` directly with the complete request in `../detect-harness/SKILL.md`. Keep a single writer per output, including records, caches and generated files. Protect readers' inputs until they finish or give them an isolated copy where permitted.",
+  "- Put applicable access, tool and command limits in the task itself, even for the read-only inventory. Carry them into retries and corrections. Ask agents to flag any departure with their result. Identify the root of each input and output. Resolve workstream-relative references such as `prompts/` under the chosen workstream. Pass verified paths to later owners.",
+  "- In `state.md` and the existing assignment records, link each task and attempt to its owner and handle, requested settings, write scope, current inputs and decisions, proof due and who needs it. Update at material changes. Point to command handles, returns and evidence where they already live. Before the step opens keep this in session only.",
+  "- Use `collaboration.send_message` to steer a running owner. It cannot wake an idle agent. Use `collaboration.followup_task` for a clarification, gap or correction on that assignment when the settings still fit, including after the agent finishes. Check which request the return actually answers. Start fresh for different settings, an unrecoverable assignment or independent verification, challenge or review.",
+  "- Collect each update once. `collaboration.wait_agent` can return on one update, user input or timeout. `collaboration.list_agents` exposes only the latest state. Continue independent work or wait for the next result. Avoid polling files for progress. Collect a yielded `exec_command` by handle with `write_stdin` through exit. Never restart merely because a wait ended.",
+  "- A message, interrupt, timeout or idle status releases no file. Match the start and handle to the records. Confirm the writer has finished, collect exits and check observed commands and effects against the grant. Disclose deviations and reconcile affected evidence before reliance or explicit transfer. If acceptance or outstanding writes remain uncertain, hold overlapping work. Never discard someone else's changes.",
+  "- On steering, hold affected work and its consumers. Follow the skill's decision and consent rules. Only an actual owner answer can change an owner decision. A pending question grants nothing. On withdrawal, stop affected actions and account for existing effects. Trace changed inputs through dependent conclusions, including shared configuration. Keep independent evidence and mark obsolete returns excluded, even a late pass. Recheck the affected chain on its current inputs.",
+  "- After compaction recover the same step, pins, assignments, decisions, pending questions, handles and actual outputs from the records and live state. Re-resolve a lost tier cache separately. Reconcile uncertain starts, results and ownership before repeating anything. Compaction alone starts no new step or confirmation. A later invocation follows the skill's normal opening and resume rules.",
+  "- Before releasing a dependency, check the matching attempt's inputs, result, changes, command output and exit as applicable, and the required independent outcomes. Share evidence by path and reuse valid checks. Account for every required result before the skill's decision point. If one is unavailable, use the skill's disclosure rule only where it permits proceeding. Otherwise stop and explain the gap. Close at the requested skill's hand-off.",
+].join("\n");
+
+adaptSkill("ws-shared/orchestration.md", [
+  ["## Guarantees\n", `${coordination}\n\n## Guarantees\n`, "assignment lifecycle"],
+  ["The SKILL.md's orchestration sentence names the route: the orchestration facility it names, or direct subagents.",
+    "Use direct subagents. Keep the skill's own checks before confirmation and its order of work.", "route"],
+  ["Facility agents run in the background; everything put to the user",
+    "Everything put to the user", "question owner"],
+  ["resolve tiers with detect-harness, then spawn one Tier-3 support agent",
+    "resolve tiers and applicable overrides with detect-harness, then spawn one Tier-3 support agent", "confirmation"],
+  [/If the orchestration facility cannot spawn it, retry with direct subagents.*never run solo\./,
+    "Apply the detector's recovery rules even here. If delegation or the required settings remain unavailable, explain why the guarantees cannot be met and stop. Never run solo.", "confirmation failure"],
+  [/It counts roles by their settings,.*?(?= Soft cap about)/,
+    "Reserve slots before dispatch. Count each distinct team role once if any of its agents is started with or shown to use Tier-1's mapped model at `high` or `xhigh`, including promotions and verifiers. Keep that charge through retries, reassignments, waves and a resumed step. A fourth such role needs a different allocation even at `high`, unless an explicit override forces the excess. Disclose unexpected excess, apply the detector's mismatch rule and replan remaining starts.", "role count"],
+  [/^- Apply each role's tier model,.*Add no tier-pinned agent definitions\.$/m,
+    "- Read `../detect-harness/SKILL.md` before the first start and apply its complete-pair, recovery and reporting rules throughout. Add no tier-pinned agent definitions.", "settings"],
+  ["It beats every default, the Tier-1 ceiling included.",
+    "Apply it within the detector's permitted range. Disclose any excess over the ceiling it requires. A change to Tier-1 settings alone authorises no extra promotions.", "override"],
+  ["effort requested (`inherited` or `default` where so; where a role's assignments differ, each level comma-separated)",
+    "effort requested (list differing levels comma-separated)", "requested effort"],
+  ["the template's `## Run record` holds it.",
+    "use the template's `## Run record` or the implementation state. Keep attempt details and applied settings separately in state. Mark missing readback unknown. Read older `inherited`, `default` and lower efforts as history only.", "record"],
+]);
+
+for (const skill of ["scope-envelope", "scope-review", "scope-code-review"]) {
+  adaptSkill(`${skill}/assets/report-template.md`, [
+    ["Route: {orchestration facility | direct subagents}", "Route: direct subagents", "direct route"],
+    ["{resolved model} -- effort {level | inherited | default}",
+      "{requested model(s)} -- effort {high | xhigh | both comma-separated}", "team settings"],
+    ["Not verified: {what could not run, and the ids it leaves open or marked (unverified) | none}",
+      "Not verified: {what could not run, and the ids it leaves open or marked (unverified) | none}[ -- child settings unknown: {roles and fields}]", "readback"],
+  ]);
 }
-// scope-implement delivers rather than analyses, so it takes its own replacement, and the Codex
-// mechanics it needs live in a generated-only reference beside it (check-codex allow-lists it).
-const implementOrchestration = "As the orchestrator, spawn the agents directly as subagents (route: direct subagents) and use them dynamically through design, implementation, integration and verification. Before the first spawn, read `../scope-implement/orchestration-codex.md` for this route's mechanics.";
-const implementReference = [
-  "# Codex orchestration",
-  "",
-  "Tool mechanics of this skill's direct-subagent route; what the run must secure stays in `SKILL.md`.",
-  "",
-  "- Spawn each agent with its own `collaboration.spawn_agent` call: a unique `task_name`, its assignment in `message`, `fork_turns: \"none\"`, and the `model` and `reasoning_effort` selected as `../detect-harness/SKILL.md` directs for its tier or explicit override, omitting any override that file says to omit. Issue independent spawns before waiting.",
-  "- Steer a running agent with `collaboration.send_message`; it starts no turn on an idle agent. Give an existing agent another turn on its own assignment (" + followupScope + ") with `collaboration.followup_task`. Neither takes a `model` or `reasoning_effort`: spawn fresh whenever its model or effort must change, even within one tier, and for independent verification, challenge or review.",
-  "- Results arrive as completion notifications, also while you are doing other work. `collaboration.wait_agent` returns on the next mailbox update from any agent or on its timeout, and is no barrier for all agents; do not wait for a notification already collected. `collaboration.list_agents` shows only each agent's latest result. Neither is a ledger: record each result the run relies on in `state.md` as it arrives.",
-  "- Every agent works in the one shared checkout, under the parent's sandbox and approvals; this route offers no per-agent isolation and no file lock.",
-  "- A command run through `exec_command` can yield before it exits: keep its handle and collect the exit status through that tool's continuation. A yield or a timed-out wait is neither a failure nor a pass, and no reason to start the command again.",
-  defaultModeQuestion,
-].join("\n") + "\n";
-const implementDir = join(outputRoot, "skills", "scope-implement");
-writeFileSync(join(implementDir, "SKILL.md"), replaceRequired(readFileSync(join(implementDir, "SKILL.md"), "utf8"), orchestrationSentence, implementOrchestration, "scope-implement orchestration-tool sentence"), "utf8");
-writeFileSync(join(implementDir, "orchestration-codex.md"), implementReference, "utf8");
-// scope-code-review analyses like the scope baselines, so it takes their replacement, but the
-// mechanics that replacement leaves unstated live in a generated-only reference of its own
-// (check-codex allow-lists it). The other scope skills' generated text stays as it was.
-const codeReviewOrchestration = orchestrationNeutral + " Before the first spawn, read `../scope-code-review/orchestration-codex.md` for this route's mechanics.";
-const codeReviewReference = [
-  "# Codex orchestration",
-  "",
-  "Tool mechanics of this skill's direct-subagent route; what the run must secure stays in `SKILL.md`.",
-  "",
-  "- Results arrive as completion notifications, also while you are doing other work. `collaboration.wait_agent` returns on the next mailbox update from any agent or on its timeout, and is no barrier for the team; do not wait for a notification already collected. `collaboration.list_agents` shows only each agent's latest result. Neither is a record: collect each result into the run's records under `workings/{nn}-scope-code-review/` (the plan record and the per-agent records) as it arrives, before anything relies on it.",
-  "- Steer a running agent with `collaboration.send_message`; it starts no turn on an idle agent. Give an existing agent another turn on its own assignment (" + followupScope + ") with `collaboration.followup_task`. Neither takes a `model` or `reasoning_effort`: spawn fresh for independent verification, challenge or review, the revision reviewer included, and whenever an agent's model or effort must change, even within one tier.",
-  "- A command run through `exec_command` can yield before it exits, the battery and the shared test run among them: keep its handle and collect the exit status through that tool's continuation until it exits. A yield or a timed-out wait is neither a failure nor a pass, and no reason to run the command again. The orchestrator gives this bullet to the test-run role in its assignment.",
-  defaultModeQuestion,
-  "- Every agent works in the one shared checkout, under the parent's sandbox and approvals; this route offers no per-agent isolation and no file lock, so every probe that writes files takes the disposable-copy branch of the isolation rule in `SKILL.md`.",
-].join("\n") + "\n";
-const codeReviewDir = join(outputRoot, "skills", "scope-code-review");
-writeFileSync(join(codeReviewDir, "SKILL.md"), replaceRequired(readFileSync(join(codeReviewDir, "SKILL.md"), "utf8"), orchestrationSentence, codeReviewOrchestration, "scope-code-review orchestration-tool sentence"), "utf8");
-writeFileSync(join(codeReviewDir, "orchestration-codex.md"), codeReviewReference, "utf8");
+
+adaptSkill("scope-code-review/SKILL.md", [
+  ["verifiers run at their tier's baseline effort unless one takes a promoted slot,",
+    "apart from a permitted explicit override (`## Depth level`), verifiers run at their tier's baseline effort unless one takes a promoted slot,", "verifier baseline"],
+  [/^  - per-agent effort below what .*never the verifiers;$/m,
+    "  - reduce a discretionary `xhigh` to `high` for the sceptic, specialists or revision reviewer, subject to the floor above. Keep the sceptic on Tier-1's model. Never reduce a verifier's effort or a binding setting.", "medium effort"],
+  [/ On a route with no per-agent effort control,.*only the other levers move\./,
+    " No depth permits a child effort outside `high` and `xhigh`.", "depth range"],
+  ["beats the level on every setting it names", "beats the level on every permitted setting it names", "depth override"],
+]);
+adaptSkill("scope-code-review/assets/report-template.md", [
+  ["[ -- no per-agent effort control on this route: the effort lever[ and promotions] do not apply]", "", "depth disclosure"],
+]);
+
+// Each skill requests delegation itself. Its local directions supplement the shared rule.
+const orchestrationSentence = "Use the `Workflow` tool to run the agents where it is available; otherwise spawn subagents directly.";
+const directRoute = "Spawn the agents directly as subagents (route: direct subagents). Follow `../ws-shared/orchestration.md`, including `## Coordinating assignments`.";
+for (const [skill, directions] of [
+  ["scope-envelope", "Use E4–E7 to reconcile independent outcomes in the ledger before the fresh revision. No writing probes."],
+  ["scope-review", "Keep R3–R8 in force. In a closing review, prepare the commitment list before the team starts and settle every row before synthesis."],
+  ["scope-implement", "Coordinate design, implementation, integration and verification. Read `../scope-implement/orchestration-codex.md` before the first spawn."],
+  ["scope-code-review", "Apply K1 before tier resolution. Read `../scope-code-review/orchestration-codex.md` before the first spawn."],
+]) {
+  adaptSkill(`${skill}/SKILL.md`, [
+    [orchestrationSentence, `${directRoute} ${directions}`, "orchestration-tool sentence"],
+  ]);
+}
+
+// Only these two routes have generated-only references and the asynchronous question fallback.
+const writeRoute = (skill, lines) => {
+  const text = [
+    "# Codex orchestration",
+    "",
+    "Use `../ws-shared/orchestration.md` for dispatch, steering and acceptance. All agents share one checkout, sandbox and approval policy. There is no per-agent isolation or file lock.",
+    "",
+    ...lines,
+    "- Where `request_user_input` is unavailable (Default mode), ask through `request_user_input_async` where it is exposed, before plain text. It returns at once and the answer arrives later as a new user message. Only work that depends on the answer waits for it.",
+  ].join("\n");
+  writeFileSync(join(outputRoot, "skills", skill, "orchestration-codex.md"), text + "\n", "utf8");
+};
+
+writeRoute("scope-implement", [
+  "- Use `state.md` for work in progress. Keep `gates.md` for the outcomes and settlements in `## Records`. The pre-check only determines what needs building.",
+  "- When the owner revises a requirement, record the answer as taken under the decision log rules, including any supersession. Link affected gates without editing the brief. Revisit the proof for those gates and their consumers after the last relevant change, including integration and regeneration.",
+  "- When handing work to a verifier or integrator, record the hand-off in `state.md` or the assignment record and pass it in the brief. Include accepted checks (command, output path and exit status), the exact source and test versions and other relevant inputs, and what still needs independent proof. Have behaviour verifiers cite the evidence they use, inspect source and test coverage and run their own probes.",
+  "- Pass this rule to everyone running checks. Compare the checks actually executed across roles and checkpoints, including those inside wrappers. Reuse passing results on matching inputs. Repeat only for a distinct obligation, doubtful evidence, changed or uncertain inputs (including hook effects) or failure recovery. Record why each repeat was needed and what it resolves.",
+  "- Keep blinded instruction traces and independent challenges. Pause writers for orchestrator-only checkpoints. Apply `## Delivery`'s completeness checks before each checkpoint and the hand-off. Preserve the Git, live verification and partial-stop rules.",
+  "- At final integration cover both `cheap` and `full`. Run a command common to both once on identical inputs and cite its result for each tier. Respect gates that depend on the index or HEAD. Compare staged and committed contents with the checked tree. A commit alone never triggers another battery.",
+]);
+writeRoute("scope-code-review", [
+  "- Keep the pinned subject and completed plan fixed except for K6's adopted coverage amendments. Track returns and later settings changes in `state.md` and agent records. Report the actual allocation. Use the skill's routing and stops if work no longer fits the plan.",
+  "- Follow K6–K7. Only the medium coverage lever lets coverage overlap wave one. It leaves the battery and mapped-test prerequisites in place. Run added tests before their wave. Pass the shared rule on yielded commands to the test-run owner. Serialise writes to any shared copy. Use the disposable-copy branch of the isolation rule for every writing probe.",
+  "- Reconcile the index, calibration, outcomes and read manifests across all waves under K8–K9. Preserve the independent revision and final anchor check before save.",
+]);
 for (const dir of ["scope-code-review", "scope-consultant", "scope-envelope", "scope-implement", "scope-review", "ws-create", "ws-shared"]) {
   for (const path of walkFiles(join(outputRoot, "skills", dir))) {
     if (/workflow/i.test(readFileSync(path, "utf8"))) {
@@ -343,16 +408,39 @@ writeFileSync(sharedInterviewPath, sharedInterview, "utf8");
 
 const detectPath = join(outputRoot, "skills", "detect-harness", "SKILL.md");
 let detect = readFileSync(detectPath, "utf8");
+// Keep common instructions and the Codex contract. Don't silently strip a new section
+// between the two contracts or accept a duplicate boundary.
+const lines = detect.split("\n");
+// Keep line numbers for the cut, but ignore examples, including copies of the boundaries.
+let closingFence;
+const prose = lines.map((line) => {
+  if (closingFence) {
+    if (closingFence.test(line)) closingFence = null;
+    return "";
+  }
+  const fence = line.match(/^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/)?.[1];
+  if (!fence) return line;
+  closingFence = new RegExp(`^ {0,3}${fence[0]}{${fence.length},}[ \\t]*$`);
+  return "";
+});
+const claudeConsumer = "### Claude consumers";
+const codexConsumer = "### Codex consumers";
+const start = prose.indexOf(claudeConsumer);
+const end = prose.indexOf(codexConsumer);
+// Count ATX headings and Setext underlines following text, excluding standalone rules.
+const headings = prose.slice(start + 1, end).filter((line, i, section) =>
+  /^ {0,3}#{1,6}(?:[ \t]|$)/.test(line) || (i > 0 && section[i - 1].trim() && /^ {0,3}(?:=+|-+)[ \t]*$/.test(line)));
+if (start < 0 || end <= start || start !== prose.lastIndexOf(claudeConsumer) || end !== prose.lastIndexOf(codexConsumer)
+    || headings.join("\n") !== "#### Effort policy\n#### Workflow `--model` arguments") {
+  throw new Error("Expected adjacent Claude and Codex consumer sections in detect-harness.");
+}
+detect = [...lines.slice(0, start), ...lines.slice(end)].join("\n");
 for (const [before, after, label] of [
-  [/^description:.*$/m, "description: \"Prints the Codex agent model and reasoning-effort mapping for the suite's three capability tiers, read from models.md beside this skill. Invoke before spawning tiered agents when no valid cached resolution is present; see the cache check for reuse and invalidation rules.\"", "detect-harness description"],
+  [/^description:.*$/m, "description: \"Prints the Codex agent model and reasoning-effort mapping for the suite's three capability tiers, read from models.md beside this skill. Invoke before selecting delegate settings when no valid cached resolution is present; see the cache check for reuse and invalidation rules.\"", "detect-harness description"],
   [/On Claude:\n\n```\n[\s\S]*?```\n\n(?=On Codex:)/, "", "detect-harness Claude output block strip"],
-  ["tier: its model and baseline effort, space-separated, applied per the consumer contract\nbelow ", "tier: a space-separated model and baseline reasoning effort, applied per the consumer\ncontract below ", "detect-harness tier-value shape"],
-  ["report the settings as inherited; do not claim", "report both settings as inherited; do not claim", "detect-harness inherited-model wording"],
-  ["substitutes for the reference; split it into its model\n  and baseline effort, and select the effort to pass under the effort policy below.\n  - On Claude, pass the alias, verbatim, as the `collaboration.spawn_agent`'s `model` override and the\n    selected effort as its per-call `effort` (`models.md`, `### Claude`); a fork takes\n    neither.\n  - On Codex, pass the model and the selected effort through the spawn tool's separate\n    `model` and `reasoning_effort` fields, and observe the spawn constraints in\n    `models.md` (`### Codex`) -- overrides are rejected on full-history (`\"all\"`)\n    forks, so a tiered spawn passes `fork_turns: \"none\"` with a self-contained brief.", "substitutes for the reference; split it into its model\n  and baseline reasoning effort, and select the effort to pass under the effort policy\n  below. Pass the model and selected effort through the spawn tool's separate `model`\n  and `reasoning_effort` fields, observing `models.md` (`### Codex`): tiered overrides\n  require `fork_turns: \"none\"` with a self-contained brief. Omitted or `\"all\"` forks\n  inherit both settings and reject overrides.", "detect-harness tier-value consumer note"],
-  ["- Report surfaces record the resolved model and the effort requested for each\n  assignment, per the effort policy's Record rule. On Claude the effort is the per-call\n  value passed, else the spawned definition's `effort:` value, or else inherited; the\n  overrides in `models.md` can change the level that applies. When using default\n  selection, report that overrides were omitted; do not invent a model or effort or use\n  agent self-description as verification.", "- Report surfaces record the resolved model and the reasoning effort requested for\n  each assignment, per the effort policy's Record rule. When using default selection,\n  report that overrides were omitted; do not invent a model or effort or use agent\n  self-description as verification.", "detect-harness report effort note"],
   ["Match Claude Code to `### Claude` and Codex to `### Codex`.", "Match Codex to `### Codex`.", "detect-harness Claude section match strip"],
+  ["using `claude` or `codex`", "using `codex`", "detect-harness success label"],
   ["Each Claude entry must provide one non-empty spawn\n   alias and one non-empty effort value; parenthesized reference IDs are not spawn\n   values. Each Codex entry", "Each entry", "detect-harness Claude entry rule strip"],
-  ["\n  On Claude, pass any effort the caller specified as the per-call `effort`; otherwise\n  the spawned definition's `effort:` or the session effort applies, and is reported as\n  that value or as inherited, subject to the overrides in `models.md`.", "", "detect-harness --model Claude effort note strip"],
 ]) {
   detect = replaceRequired(detect, before, after, label);
 }

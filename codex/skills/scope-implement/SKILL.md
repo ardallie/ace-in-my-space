@@ -8,7 +8,7 @@ description: "Delivers a workstream's current scope report -- implements its sco
 
 Act as the orchestrator that delivers a workstream's current scope report -- its envelope (implementation) or its closing review's remediation stages (remediation) -- through design, implementation, integration and verification to verified, committed and pushed work.
 
-As the orchestrator, spawn the agents directly as subagents (route: direct subagents) and use them dynamically through design, implementation, integration and verification. Before the first spawn, read `../scope-implement/orchestration-codex.md` for this route's mechanics.
+Spawn the agents directly as subagents (route: direct subagents). Follow `../ws-shared/orchestration.md`, including `## Coordinating assignments`. Coordinate design, implementation, integration and verification. Read `../scope-implement/orchestration-codex.md` before the first spawn.
 
 Read first, after Usage's `--ws` check where Usage has one; this file states only its deltas:
 
