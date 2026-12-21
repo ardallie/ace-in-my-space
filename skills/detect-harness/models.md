@@ -30,9 +30,11 @@ quality or excessive cost or latency.
 A tier is an (alias, baseline effort) pair. The full model ids in parentheses are for
 reference only and are never passed at spawn time.
 
-- Tier-1: alias `fable`, effort `high` (`claude-fable-5-2`)
-- Tier-2: alias `opus`, effort `high` (`claude-opus-5-5`)
-- Tier-3: alias `sonnet`, effort `high` (`claude-sonnet-5-5`)
+- Tier-1: alias `opus`, effort `xhigh` (`claude-opus-5-6`)
+- Tier-2: alias `opus`, effort `high` (`claude-opus-5-6`)
+- Tier-3: alias `sonnet`, effort `high` (`claude-sonnet-5-6`)
+
+Opus 5.6 and Sonnet 5.6 need Claude Code 2.1.354 or later, per its documentation.
 
 **Model.** The alias is passed as the Agent tool's `model` override, which accepts
 exactly `fable`, `opus`, `sonnet`, or `haiku`. Context-window suffixes such as `[1m]`
@@ -49,9 +51,8 @@ apply a tier's model with a non-fork spawn. Verified on Claude Code 2.1.312;
 
 **Effort.** The effort is passed as the Agent tool's per-call `effort` field, which
 accepts `low`, `medium`, `high`, `xhigh`, and `max`. Claude Code's documentation lists
-all five for `opus` (`claude-opus-5-5`) and `sonnet` (`claude-sonnet-5-5`), and the
-Claude API's effort documentation lists all five for `fable` (`claude-fable-5-2`); a
-provider pin or an alias override such as `ANTHROPIC_DEFAULT_OPUS_MODEL` can resolve an
+all five for both mapped models, `opus` (`claude-opus-5-6`) and `sonnet`
+(`claude-sonnet-5-6`); a provider pin or `ANTHROPIC_DEFAULT_OPUS_MODEL` can resolve an
 alias to a model with fewer levels. A level a model does not support runs at the
 highest level it supports below that one. Forks ignore the field, as they ignore the
 model override, so apply a tier's effort with a non-fork spawn too. Without a per-call

@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Claude Tier-1 now uses `opus` (`claude-opus-5-6`) at `xhigh` baseline effort, in place
+  of `fable` at `high`. A Claude Code consultant's sceptic at short size runs one level
+  below, at `high`.
+- Claude Tier-2 now references `claude-opus-5-6` and Tier-3 `claude-sonnet-5-6`; their
+  spawn aliases and `high` baseline effort are unchanged. Both models need Claude Code
+  2.1.354 or later.
+
 ## [0.14.0]
 
 ### Changed
