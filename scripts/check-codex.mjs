@@ -96,6 +96,28 @@ for (const [rel, heading] of invariantSections) {
 }
 const exemptFromForbidden = new Set(verbatimFiles.filter(heldEqual));
 
+// Pin the release independently of generation: a swapped source map would also be copied.
+// Update these rows when intentionally changing the Codex tiers.
+const CODEX_TIERS = [
+  "- Tier-1: model `gpt-6.3-astra`, effort `high`",
+  "- Tier-2: model `gpt-6.2-sol`, effort `high`",
+  "- Tier-3: model `gpt-6.1-terra`, effort `high`",
+];
+const models = "skills/detect-harness/models.md";
+for (const path of [sourceOf(models), editionOf(models)]) {
+  const label = relative(root, path);
+  try {
+    const section = sectionOf(readFileSync(path, "utf8"), "### Codex").split(/^### /m, 1)[0];
+    const tiers = section.split("\n").map((line) => line.trim()).filter((line) => /^[-*+]\s+Tier-\d+\b/.test(line));
+    if (tiers.length !== CODEX_TIERS.length) errors.push(`${label}: expected ${CODEX_TIERS.length} Codex Tier-N entries, found ${tiers.length}`);
+    for (const [i, expected] of CODEX_TIERS.entries()) {
+      if (tiers[i] !== expected) errors.push(`${label}: expected "${expected}", found "${tiers[i] ?? "missing"}"`);
+    }
+  } catch (error) {
+    errors.push(`${label}: ${error.message}`);
+  }
+}
+
 // -- Inventories -------------------------------------------------------------------------
 // The `ace` plugin namespace supplies uniqueness, so an inner name must never repeat it.
 
